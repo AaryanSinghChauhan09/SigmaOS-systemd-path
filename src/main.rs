@@ -1,164 +1,105 @@
-//! SigmaOS-systemd-path — CLI over the persistent systemd-path-item store.
+//! SigmaOS-systemd-path — .path unit CLI.
 //!
 //! Commands:
-//!   systemd-path-item add <id> <name> [kind] [detail]
-//!   systemd-path-item list
-//!   event add <id> <subject> [detail] [timestamp]
-//!   event list
-//!   stats
+//!   list                  all .path units
+//!   show <unit>           parsed watches + activated unit
+//!   eval <unit>           evaluate watches against live fs
+//!   live                  systemctl list-units --type=path
+//!   parse <file>          parse a .path file
 //!
-//! Store location: `--store PATH`, `$SIGMAOS_SYSTEMD_PATH_STORE`, else
-//! `$XDG_STATE_HOME/sigmaos/systemd-path.db`.
+//! Env: SIGMAOS_SYSTEMCTL, SIGMAOS_PATH_DIRS.
 
-use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
-use systemd_path::{Event, SystemdPath, SystemdPathItem};
+use systemd_path::{
+    all_path_units, eval_unit, list_path_units_live, load_path_unit, parse_path_unit,
+};
 
 fn fail(msg: impl std::fmt::Display) -> ExitCode {
     eprintln!("sigmaos-systemd-path: {msg}");
-    ExitCode::FAILURE
+    ExitCode::from(1)
 }
 
-fn usage() -> ! {
-    eprintln!(
-        "usage: sigmaos-systemd-path [--store PATH] <command>\n\
-         \n\
-         commands:\n\
-         \x20 systemd-path-item add <id> <name> [kind] [detail]\n\
-         \x20 systemd-path-item list\n\
-         \x20 event add <id> <subject> [detail] [timestamp]\n\
-         \x20 event list\n\
-         \x20 stats"
-    );
-    std::process::exit(2);
+fn usage() -> ExitCode {
+    eprintln!("usage: sigmaos-systemd-path <list|show|eval|live|parse> ...");
+    ExitCode::from(2)
 }
 
-fn store_path(args: &[String]) -> Result<(PathBuf, Vec<String>), ExitCode> {
-    let mut path = std::env::var("SIGMAOS_SYSTEMD_PATH_STORE")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            std::env::var("XDG_STATE_HOME")
-                .ok()
-                .map(|d| PathBuf::from(d).join("sigmaos/systemd-path.db"))
-        })
-        .or_else(|| {
-            std::env::var("HOME")
-                .ok()
-                .map(|h| PathBuf::from(h).join(".local/state/sigmaos/systemd-path.db"))
-        })
-        .unwrap_or_else(|| PathBuf::from("systemd-path.db"));
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        if a == "--store" {
-            match it.next() {
-                Some(p) => path = PathBuf::from(p),
-                None => return Err(fail("--store requires a path")),
-            }
-        } else {
-            rest.push(a.clone());
-        }
+fn print_unit(name: &str, u: &systemd_path::PathUnit) {
+    println!("{name} → {}", u.activated_unit());
+    for w in &u.watches {
+        println!("  {:?} {}", w.kind, w.path);
     }
-    Ok((path, rest))
-}
-
-fn now() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.iter().any(|a| a == "--help" || a == "-h") {
-        usage();
-    }
-    let (path, rest) = match store_path(&args) {
-        Ok(v) => v,
-        Err(code) => return code,
+    let Some(cmd) = args.first() else {
+        return usage();
     };
-    let mut store = match SystemdPath::load_from(&path) {
-        Ok(s) => s,
-        Err(e) => return fail(format!("cannot load {}: {e}", path.display())),
-    };
-    let (cmd, rest) = match rest.split_first() {
-        Some((c, sub)) => (c.as_str(), sub),
-        None => usage(),
-    };
-
-    let mut dirty = false;
-    match cmd {
-        "systemd-path-item" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, name) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(n)) => (i.clone(), n.clone()),
-                    _ => usage(),
-                };
-                let kind = rest.get(3).cloned().unwrap_or_else(|| "default".into());
-                let detail = rest.get(4).cloned().unwrap_or_default();
-                match store.add_systemd_path_item(SystemdPathItem {
-                    id,
-                    name,
-                    kind,
-                    detail,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
-                }
+    match cmd.as_str() {
+        "list" => {
+            let units = all_path_units();
+            if units.is_empty() {
+                println!("no .path units found");
             }
-            Some("list") => {
-                for it in store.systemd_path_items() {
-                    println!("{}\t{}\t{}\t{}", it.id, it.name, it.kind, it.detail);
-                }
+            for (n, u) in units {
+                print_unit(&n, &u);
             }
-            _ => usage(),
+            ExitCode::SUCCESS
+        }
+        "show" => {
+            let Some(n) = args.get(1) else { return usage() };
+            match load_path_unit(n) {
+                Ok(u) => {
+                    print_unit(n, &u);
+                    println!("make_directory: {}", u.make_directory);
+                    println!("unit: {:?}", u.unit);
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            }
+        }
+        "eval" => {
+            let Some(n) = args.get(1) else { return usage() };
+            match load_path_unit(n) {
+                Ok(mut u) => match eval_unit(&mut u) {
+                    Ok(fired) => {
+                        println!("{}", if fired { "TRIGGERED" } else { "waiting" });
+                        for w in &u.watches {
+                            println!("  {:?} {} → {}", w.kind, w.path, w.triggered);
+                        }
+                        ExitCode::SUCCESS
+                    }
+                    Err(e) => fail(e),
+                },
+                Err(e) => fail(e),
+            }
+        }
+        "live" => match list_path_units_live() {
+            Ok(v) => {
+                for (unit, state, desc) in v {
+                    println!("{unit}\t{state}\t{desc}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(e) => fail(e),
         },
-        "event" => match rest.first().map(String::as_str) {
-            Some("add") => {
-                let (id, subject) = match (rest.get(1), rest.get(2)) {
-                    (Some(i), Some(s)) => (i.clone(), s.clone()),
-                    _ => usage(),
-                };
-                let detail = rest.get(3).cloned().unwrap_or_default();
-                let timestamp = match rest.get(4) {
-                    Some(t) => match t.parse::<u64>() {
-                        Ok(v) => v,
-                        Err(_) => return fail(format!("invalid timestamp: {t}")),
-                    },
-                    None => now(),
-                };
-                match store.add_event(Event {
-                    id,
-                    subject,
-                    detail,
-                    timestamp,
-                }) {
-                    Ok(()) => dirty = true,
-                    Err(e) => return fail(e),
+        "parse" => {
+            let Some(f) = args.get(1) else { return usage() };
+            match std::fs::read_to_string(f) {
+                Ok(text) => {
+                    let name = std::path::Path::new(f)
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .unwrap_or("path");
+                    let u = parse_path_unit(name, &text);
+                    print_unit(name, &u);
+                    ExitCode::SUCCESS
                 }
+                Err(e) => fail(e),
             }
-            Some("list") => {
-                for e in store.events() {
-                    println!("{}\t{}\t{}\t{}", e.id, e.subject, e.timestamp, e.detail);
-                }
-            }
-            _ => usage(),
-        },
-        "stats" => {
-            println!("systemd-path-items: {}", store.systemd_path_item_count());
-            println!("events: {}", store.event_count());
         }
         _ => usage(),
     }
-
-    if dirty {
-        if let Err(e) = store.save_to(&path) {
-            return fail(format!("cannot save {}: {e}", path.display()));
-        }
-    }
-    ExitCode::SUCCESS
 }
