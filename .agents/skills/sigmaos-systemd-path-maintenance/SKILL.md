@@ -1,6 +1,6 @@
 ---
 name: sigmaos-systemd-path-maintenance
-description: Maintain SigmaOS-systemd-path (system): systemd path
+description: "Maintain SigmaOS-systemd-path (system): systemd path"
 ---
 
 # SigmaOS-systemd-path Maintenance & Parity Skill
