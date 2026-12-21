@@ -7,7 +7,7 @@ description = "systemd .path unit management"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-systemd-path"]
 depends_on = []
 
 [maturity]
