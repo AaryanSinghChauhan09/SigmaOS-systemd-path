@@ -3,7 +3,7 @@ name = "SigmaOS-systemd-path"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "SigmaOS-systemd-path — Init System component for SigmaOS."
+description = "systemd .path unit management"
 upstream = []
 
 [contract]
