@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** systemd path
+- **Description:** systemd .path unit management
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-systemd-path` · Version `0.1.0` · Kind `init_system` · Category `Init System`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

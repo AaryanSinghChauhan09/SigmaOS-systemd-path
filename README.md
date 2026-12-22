@@ -1,6 +1,6 @@
 # SigmaOS-systemd-path
 
-- **Description:** SigmaOS-systemd-path — Init System component for SigmaOS.
+- **Description:** systemd .path unit management
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~588 non-empty LOC
 - **Tests:** `tests/` present
