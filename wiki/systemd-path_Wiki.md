@@ -4,7 +4,7 @@ systemd path
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-systemd-path`
 - **Maturity:** Implemented
 - **Language:** rust
 
