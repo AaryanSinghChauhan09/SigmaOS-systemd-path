@@ -1,6 +1,7 @@
 ## SigmaOS-systemd-path
 
 - [Home](Home.md)
+- [Development-Plan](Development-Plan.md) — SigmaOS-systemd-path — Development Plan
 - [Regression-matrix](Regression-matrix.md) — SigmaOS-SigmaOS-systemd-path — Regression Matrix
 - [SIGMAOS-SYSTEMD-PATH_Wiki](SIGMAOS-SYSTEMD-PATH_Wiki.md) — SigmaOS-SigmaOS-systemd-path Component Wiki
 - [systemd-path_Wiki](systemd-path_Wiki.md) — SigmaOS-systemd-path Component Wiki
